@@ -1,98 +1,86 @@
-# Manual Agent Functions (Browser Demo)
+# openai-afc
 
-This is a small, browser-run demo of a **tool-calling loop** (“Thought → Action → PAUSE → Observation → … → Answer”) using the OpenAI JS SDK.
+Minimal **browser** demo of OpenAI “agentic function calling” (AFC): a small agent that can call local JavaScript “tools” (`getLocation`, `getCurrentWeather`) and print the conversation + final answer to the browser console.
 
-It simulates an “agent” that answers:
-> “What are some activity ideas that I can do this afternoon based on my location and weather?”
+## What this does
 
-by calling two local “tools”:
-- `getLocation()` (returns your location)
-- `getCurrentWeather(location)` (returns weather for that location)
+- Loads the OpenAI JavaScript SDK in the browser via an `importmap` in `index.html`.
+- Reads your API key from `localStorage` (`OPENAI_API_KEY`).
+- Runs `openai.beta.chat.completions.runFunctions(...)` and lets the model call:
+  - `getLocation()` → fetches approximate location data from `ipapi.co`
+  - `getCurrentWeather({ location })` → returns a stubbed weather payload
+- Logs intermediate messages and the final response to the DevTools console.
 
-## How it works
+Key files:
 
-- `index.html` loads `index.js` as an ES module.
-- An **import map** tells the browser how to resolve the bare import `"openai"`.
-- `index.js`:
-  - Builds a `systemPrompt` that *forces* the model into the loop format.
-  - Sends messages to `openai.chat.completions.create(...)`.
-  - Parses the assistant text for an `Action: <tool>: <arg>` line.
-  - Calls the matching function from `tools.js`.
-  - Feeds the result back as an `Observation: ...` message.
-  - Stops when the model returns an `Answer:` without an `Action:`.
+- `index.html` — loads the SDK + `index.js`
+- `index.js` — creates the OpenAI client and runs the agent
+- `tools.js` — tool implementations + tool schema list
 
-The loop is capped by `MAX_ITERATIONS = 5` to prevent infinite cycles.
+## Requirements
 
-## Files
-
-- `index.html`
-  - Provides the import map:
-    - `"openai"` → `https://esm.sh/openai@4?bundle`
-  - Loads `index.js`.
-
-- `index.js`
-  - Creates the OpenAI client in the browser using `dangerouslyAllowBrowser: true`.
-  - Runs the agent loop and logs each iteration to the console.
-
-- `tools.js`
-  - Contains the “tools” the model is allowed to call.
-  - Right now these are simple stubs:
-    - `getLocation()` returns `"San Diego, CA"`
-    - `getCurrentWeather()` returns a JSON string (currently hardcoded)
+- A modern browser with ES Modules support (Chrome/Edge/Firefox/Safari)
+- An OpenAI API key
+- Any static file server (XAMPP, `python -m http.server`, etc.)
 
 ## Run locally
 
-1. Serve this folder from your local web server (you’re using XAMPP already).
-2. Open `index.html` in the browser:
-   - `http://localhost/ai-projects/manual-agent-functions/index.html`
-3. Set your API key in DevTools → Console:
+1. Serve this folder with a static server.
+
+   Examples:
+
+   - **XAMPP**: place the project under your htdocs and open it via `http://localhost/...`
+   - **Python**:
+
+     ```bash
+     python3 -m http.server 8000
+     ```
+
+2. Open the app in your browser (e.g. `http://localhost:8000/index.html`).
+3. Open DevTools → Console and set your API key:
+
+   ```js
+   localStorage.setItem("OPENAI_API_KEY", "sk-...")
+   ```
+
+4. Refresh the page.
+5. Watch console output for tool calls + final answer.
+
+To clear the key:
 
 ```js
-localStorage.setItem("OPENAI_API_KEY", "sk-...")
+localStorage.removeItem("OPENAI_API_KEY")
 ```
 
-4. Reload the page and open DevTools → Console to see the iteration logs.
+## Security note (important)
 
-## Example console output (sample run)
+This project sets `dangerouslyAllowBrowser: true` and stores the API key in `localStorage`.
 
-Your run shows the model performing a 3-iteration loop:
+- **Do not use a production key in a real deployed website.**
+- Prefer a server-side proxy/token flow for real apps.
 
-- **Iteration #1**
-  - Thought: it needs location
-  - Action: `getLocation: null`
-- **Iteration #2**
-  - Thought: it has location; needs weather
-  - Action: `getCurrentWeather: San Diego, CA`
-- **Iteration #3**
-  - Answer: activity ideas tailored to San Diego + weather
+## Customizing
 
-Example (excerpt):
+- **Change the prompt**: edit the call at the bottom of `index.js`.
+- **Add tools**:
+  - implement a new function in `tools.js`
+  - add it to the exported `functions` array with a JSON schema in `parameters`
+  - add it to `availableFunctions` in `index.js` (pattern already present)
+- **Swap the model**: edit the `model` field in `index.js`.
 
-```text
-Iteration #1
-Thought: I need to gather information about the user's location and current weather in order to provide tailored activity ideas.
-Action: getLocation: null
-PAUSE
-Calling function getLocation with argument null
+## Notes about dependencies
 
-Iteration #2
-Thought: Now that I have the user's location (San Diego, CA), I should retrieve the current weather...
-Action: getCurrentWeather: San Diego, CA
-PAUSE
-Calling function getCurrentWeather with argument San Diego, CA
+- The browser loads the SDK from `index.html` via:
+  - `openai`: `https://esm.sh/openai@4?bundle`
+- `package.json` lists `"openai": "^6.39.0"`, which is **not used** for the browser import-map flow as written.
 
-Iteration #3
-Answer: Enjoy the sunny weather in San Diego, CA by going for a beach day, visiting Balboa Park, or taking a hike at Torrey Pines State Natural Reserve.
-Agent finished with task
-```
+If you intend this to be a Node project (instead of browser-only), you’d typically:
 
-## Notes / caveats
+- install dependencies (`npm i`)
+- avoid `dangerouslyAllowBrowser`
+- store the API key in environment variables (not `localStorage`)
 
-- **API key security**: this demo reads `OPENAI_API_KEY` from `localStorage` and sends requests from the browser. This is fine for a local experiment, but **do not** ship this pattern to production. In a real app, call OpenAI from a server you control so your key is never exposed to users.
-- **Model choice**: the current code uses `model: "gpt-3.5-turbo"` in the loop. If that model name isn’t enabled/available for your account, switch it to a model you have access to.
+## License
 
-## Next steps (optional improvements)
+Unspecified. Add a license if you plan to share/distribute this.
 
-- Make `getCurrentWeather(location)` actually use the `location` argument (it’s currently ignored in `tools.js`).
-- Return structured observations (real JSON objects) and add stricter parsing/validation.
-- Move the OpenAI call to a small local server endpoint to avoid exposing API keys in the browser.
